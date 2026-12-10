@@ -1,5 +1,10 @@
 # WhatsApp MCP Server
 
+> **Fork da Central de Mensagens.** Este fork roda no Windows como serviço, com vários números,
+> conexão por QR feita pelo app web e sincronização com o app Central de Conversas
+> (entrada, saída, mídia, anúncios, reações e reconciliação). Veja **[NUC.md](NUC.md)** para a
+> arquitetura, instalação, scripts e operação. O texto abaixo é o README original do projeto.
+
 This is a Model Context Protocol (MCP) server for WhatsApp.
 
 With this you can search and read your personal Whatsapp messages (including images, videos, documents, and audio messages), search your contacts and send messages to either individuals or groups. You can also send media files including images, videos, documents, and audio messages.
