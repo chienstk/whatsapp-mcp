@@ -807,6 +807,7 @@ func main() {
 	port := flag.Int("port", 8080, "porta da API REST (só em 127.0.0.1)")
 	flag.StringVar(&storeDir, "store", "store", "pasta de dados desta instância")
 	flag.IntVar(&historyDays, "history-days", 1, "dias de histórico guardados na sincronização inicial (0 = tudo)")
+	flag.BoolVar(&serviceMode, "headless", false, "sem tela: não gera QR sozinho, espera POST /api/conectar (usado pelo gerenciador)")
 	flag.Parse()
 
 	// Pede ao celular só o histórico recente ao parear (vale para novas conexões por QR)
