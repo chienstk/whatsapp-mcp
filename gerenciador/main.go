@@ -27,6 +27,7 @@ import (
 var (
 	baseDir   = flag.String("base", `C:\central-mensagens`, "pasta base (bin, instancias, numeros.json, .env)")
 	bridgeExe string
+	appEnv    map[string]string
 )
 
 // ---------- configuração ----------
@@ -166,6 +167,7 @@ func (p *Ponte) loop() {
 		logf, _ := os.OpenFile(filepath.Join(dir, "bridge.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 		cmd := novoProcesso(bridgeExe, "-port", fmt.Sprint(p.inst.Porta), "-store", dir, "-headless")
 		cmd.Stdout, cmd.Stderr = logf, logf
+		cmd.Env = append(os.Environ(), "APP_BASE_URL="+appEnv["APP_BASE_URL"], "APP_TOKEN="+appEnv["APP_TOKEN"])
 		inicio := time.Now()
 		log.Printf("[%s] iniciando ponte na porta %d", p.inst.Nome, p.inst.Porta)
 		err := cmd.Start()
@@ -488,6 +490,7 @@ func criarInstancia(nome, numero string) (Instancia, error) {
 func rodar(parar <-chan struct{}) {
 	bridgeExe = filepath.Join(*baseDir, "bin", "whatsapp-bridge.exe")
 	env := lerEnv(filepath.Join(*baseDir, ".env"))
+	appEnv = env
 	app := &App{base: strings.TrimRight(env["APP_BASE_URL"], "/"), token: env["APP_TOKEN"], http: &http.Client{Timeout: 30 * time.Second}}
 	if app.base == "" || app.token == "" {
 		log.Printf("APP_BASE_URL/APP_TOKEN ausentes em .env; nada será enviado ao app")
