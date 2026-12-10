@@ -60,6 +60,16 @@ func criarTabelasApp(db *sql.DB) error {
 			telefone TEXT PRIMARY KEY,
 			jid TEXT
 		);
+		CREATE TABLE IF NOT EXISTS app_enviadas (
+			msg_id TEXT PRIMARY KEY,
+			status TEXT,
+			erro TEXT,
+			em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		);
+		CREATE TABLE IF NOT EXISTS app_config (
+			chave TEXT PRIMARY KEY,
+			valor TEXT
+		);
 		CREATE TABLE IF NOT EXISTS app_saida (
 			id TEXT PRIMARY KEY,
 			status TEXT,
@@ -206,6 +216,10 @@ func enfileirarParaApp(client *whatsmeow.Client, store *MessageStore, msg *event
 		temArquivo = 1
 		payload["arquivo"] = map[string]interface{}{"tipo": nulo(mimeDaMensagem(msg.Message)), "nome": filename}
 	}
+	var ja int
+	if store.db.QueryRow(`SELECT 1 FROM app_enviadas WHERE msg_id = ?`, info.ID).Scan(&ja) == nil {
+		return // já confirmada pelo app
+	}
 	b, _ := json.Marshal(payload)
 	_, err := store.db.Exec(`INSERT OR IGNORE INTO app_fila (msg_id, chat_jid, payload, tem_arquivo, proxima) VALUES (?, ?, ?, ?, ?)`,
 		info.ID, info.Chat.String(), string(b), temArquivo, time.Now())
@@ -272,10 +286,12 @@ func enviarFilaParaApp(client *whatsmeow.Client, store *MessageStore, logger waL
 		status, err := appRequest("POST", "/api/public/ingest", payload, nil)
 		switch {
 		case err == nil:
+			store.db.Exec(`INSERT OR REPLACE INTO app_enviadas (msg_id, status) VALUES (?, 'ok')`, it.msgID)
 			store.db.Exec(`DELETE FROM app_fila WHERE id = ?`, it.id)
 		case status == 400 || status == 413 || status == 422:
-			// Dados recusados pelo app: não adianta repetir
+			// Dados recusados pelo app: não adianta repetir, mas fica registrado (aparece no status)
 			logger.Warnf("App recusou a mensagem %s: %v", it.msgID, err)
+			store.db.Exec(`INSERT OR REPLACE INTO app_enviadas (msg_id, status, erro) VALUES (?, 'recusada', ?)`, it.msgID, err.Error())
 			store.db.Exec(`DELETE FROM app_fila WHERE id = ?`, it.id)
 		default:
 			espera := time.Duration(1<<min(it.tentativas, 7)) * 5 * time.Second // 5 s ... ~10 min
@@ -462,6 +478,8 @@ func iniciarSincronizacaoApp(client *whatsmeow.Client, store *MessageStore, logg
 		logger.Warnf("APP_BASE_URL/APP_TOKEN não definidos: mensagens não serão enviadas ao app")
 		return
 	}
+	http.HandleFunc("/api/sync", handlerSync(store))
+	iniciarReconciliacao(client, store, logger, stop)
 	go func() {
 		t := time.NewTicker(2 * time.Second)
 		defer t.Stop()
