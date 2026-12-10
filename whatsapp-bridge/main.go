@@ -19,7 +19,6 @@ import (
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/mdp/qrterminal"
 
 	"bytes"
 
@@ -873,6 +872,9 @@ func runBridge(port int, stop <-chan struct{}) {
 	}
 	defer messageStore.Close()
 
+	// Avisado quando o número é desconectado do celular (logout): a ponte encerra para recomeçar limpa
+	logoutCh := make(chan struct{}, 1)
+
 	// Setup event handling for messages and history sync
 	client.AddEventHandler(func(evt interface{}) {
 		switch v := evt.(type) {
@@ -886,70 +888,41 @@ func runBridge(port int, stop <-chan struct{}) {
 
 		case *events.Connected:
 			logger.Infof("Connected to WhatsApp")
+			conn.set(client, "conectado", "", time.Time{}, "")
+
+		case *events.Disconnected:
+			conn.set(client, "desconectado", "", time.Time{}, "conexão caiu, reconectando")
 
 		case *events.LoggedOut:
 			logger.Warnf("Device logged out, please scan QR code to log in again")
+			conn.set(client, "desconectado", "", time.Time{}, "logout")
+			select {
+			case logoutCh <- struct{}{}:
+			default:
+			}
 		}
 	})
 
-	// Create channel to track connection success
-	connected := make(chan bool, 1)
+	// API local: /api/conexao (estado e QR) e /api/conectar (gera QR sem precisar de tela)
+	registerConnectionHandlers(client, logger, logoutCh)
+	startRESTServer(client, messageStore, port)
 
-	// Connect to WhatsApp
 	if client.Store.ID == nil {
-		// No ID stored, this is a new client, need to pair with phone
 		if serviceMode {
-			logger.Errorf("Número sem login. Conecte pelo QR (scripts\\instancia.ps1 conectar) antes de iniciar o serviço.")
-			return
-		}
-		qrChan, _ := client.GetQRChannel(context.Background())
-		err = client.Connect()
-		if err != nil {
-			logger.Errorf("Failed to connect: %v", err)
-			return
-		}
-
-		// Print QR code for pairing with phone
-		for evt := range qrChan {
-			if evt.Event == "code" {
-				fmt.Println("\nScan this QR code with your WhatsApp app:")
-				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
-			} else if evt.Event == "success" {
-				connected <- true
-				break
-			}
-		}
-
-		// Wait for connection
-		select {
-		case <-connected:
-			fmt.Println("\nSuccessfully connected and authenticated!")
-		case <-time.After(3 * time.Minute):
-			logger.Errorf("Timeout waiting for QR code scan")
+			// Sem tela: espera o comando "conectar" (POST /api/conectar) para gerar o QR
+			logger.Warnf("Número sem login: aguardando POST /api/conectar para gerar o QR")
+			conn.set(client, "desconectado", "", time.Time{}, "sem login")
+		} else if err := startPairing(client, logger, true); err != nil {
+			logger.Errorf("Failed to start pairing: %v", err)
 			return
 		}
 	} else {
 		// Already logged in, just connect
-		err = client.Connect()
-		if err != nil {
+		if err := client.Connect(); err != nil {
 			logger.Errorf("Failed to connect: %v", err)
 			return
 		}
-		connected <- true
 	}
-
-	// Wait a moment for connection to stabilize
-	time.Sleep(2 * time.Second)
-
-	if !client.IsConnected() {
-		logger.Errorf("Failed to establish stable connection")
-		return
-	}
-
-	fmt.Println("\n✓ Connected to WhatsApp! Type 'help' for commands.")
-
-	// Start REST API server
-	startRESTServer(client, messageStore, port)
 
 	// Create a channel to keep the main goroutine alive
 	exitChan := make(chan os.Signal, 1)
@@ -961,6 +934,8 @@ func runBridge(port int, stop <-chan struct{}) {
 	select {
 	case <-exitChan:
 	case <-stop:
+	case <-logoutCh:
+		logger.Warnf("Número desconectado do celular; encerrando para recomeçar")
 	}
 
 	fmt.Println("Disconnecting...")
