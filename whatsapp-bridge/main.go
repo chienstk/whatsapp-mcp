@@ -817,6 +817,15 @@ func main() {
 		store.DeviceProps.HistorySyncConfig.RecentSyncDaysLimit = proto.Uint32(uint32(historyDays))
 	}
 
+	// Rodando como serviço do Windows? (sem console: logs vão para arquivo na pasta de dados)
+	if runAsServiceIfNeeded(*port) {
+		return
+	}
+	runBridge(*port, make(chan struct{}))
+}
+
+// runBridge conecta ao WhatsApp e roda até receber Ctrl+C ou o sinal de parada do serviço.
+func runBridge(port int, stop <-chan struct{}) {
 	// Set up logger
 	logger := waLog.Stdout("Client", "INFO", true)
 	logger.Infof("Starting WhatsApp client...")
@@ -889,6 +898,10 @@ func main() {
 	// Connect to WhatsApp
 	if client.Store.ID == nil {
 		// No ID stored, this is a new client, need to pair with phone
+		if serviceMode {
+			logger.Errorf("Número sem login. Conecte pelo QR (scripts\\instancia.ps1 conectar) antes de iniciar o serviço.")
+			return
+		}
 		qrChan, _ := client.GetQRChannel(context.Background())
 		err = client.Connect()
 		if err != nil {
@@ -936,7 +949,7 @@ func main() {
 	fmt.Println("\n✓ Connected to WhatsApp! Type 'help' for commands.")
 
 	// Start REST API server
-	startRESTServer(client, messageStore, *port)
+	startRESTServer(client, messageStore, port)
 
 	// Create a channel to keep the main goroutine alive
 	exitChan := make(chan os.Signal, 1)
@@ -945,7 +958,10 @@ func main() {
 	fmt.Println("REST server is running. Press Ctrl+C to disconnect and exit.")
 
 	// Wait for termination signal
-	<-exitChan
+	select {
+	case <-exitChan:
+	case <-stop:
+	}
 
 	fmt.Println("Disconnecting...")
 	// Disconnect client
