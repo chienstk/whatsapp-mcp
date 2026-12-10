@@ -467,6 +467,12 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 	// Extract media info
 	mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength := extractMediaInfo(msg.Message)
 
+	// Reações (👍, ❤️...) vão ao app como "reacao" e não são guardadas como mensagem
+	if reacao := msg.Message.GetReactionMessage(); reacao != nil {
+		enfileirarReacao(client, messageStore, msg, reacao, logger)
+		return
+	}
+
 	// Skip if there's no content and no media
 	if content == "" && mediaType == "" {
 		return

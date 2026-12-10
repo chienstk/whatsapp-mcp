@@ -514,3 +514,40 @@ func mimeExt(tipo string) (string, error) {
 	}
 	return exts[0], nil
 }
+
+// enfileirarReacao manda ao app uma reação (emoji) feita sobre uma mensagem. Ativado por APP_REACOES=1.
+func enfileirarReacao(client *whatsmeow.Client, store *MessageStore, msg *events.Message, reacao *waProto.ReactionMessage, logger waLog.Logger) {
+	if !appAtivo() || client.Store.ID == nil || os.Getenv("APP_REACOES") != "1" {
+		return
+	}
+	info := msg.Info
+	if info.IsGroup || (info.Chat.Server != types.DefaultUserServer && info.Chat.Server != types.HiddenUserServer) {
+		return
+	}
+	if info.IsFromMe && os.Getenv("APP_SAIDAS_CELULAR") != "1" {
+		return
+	}
+	alvo := reacao.GetKey().GetID()
+	if alvo == "" {
+		return
+	}
+	direcao := "entrada"
+	if info.IsFromMe {
+		direcao = "saida"
+	}
+	payload := map[string]interface{}{
+		"tipo":            "reacao",
+		"canal":           "whatsapp",
+		"numero_destino":  "+" + client.Store.ID.User,
+		"remetente":       "+" + telefoneDoContato(client, info),
+		"id_externo_alvo": alvo,
+		"emoji":           reacao.GetText(), // vazio = reação removida
+		"direcao":         direcao,
+		"recebido_em":     info.Timestamp.UTC().Format(time.RFC3339),
+	}
+	b, _ := json.Marshal(payload)
+	if _, err := store.db.Exec(`INSERT OR IGNORE INTO app_fila (msg_id, chat_jid, payload, tem_arquivo, proxima) VALUES (?, ?, ?, 0, ?)`,
+		info.ID, info.Chat.String(), string(b), time.Now()); err != nil {
+		logger.Warnf("Falha ao enfileirar reação: %v", err)
+	}
+}
