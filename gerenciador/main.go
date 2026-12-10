@@ -167,7 +167,12 @@ func (p *Ponte) loop() {
 		logf, _ := os.OpenFile(filepath.Join(dir, "bridge.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 		cmd := novoProcesso(bridgeExe, "-port", fmt.Sprint(p.inst.Porta), "-store", dir, "-headless")
 		cmd.Stdout, cmd.Stderr = logf, logf
-		cmd.Env = append(os.Environ(), "APP_BASE_URL="+appEnv["APP_BASE_URL"], "APP_TOKEN="+appEnv["APP_TOKEN"])
+		cmd.Env = os.Environ()
+		for k, v := range appEnv {
+			if strings.HasPrefix(k, "APP_") {
+				cmd.Env = append(cmd.Env, k+"="+v)
+			}
+		}
 		inicio := time.Now()
 		log.Printf("[%s] iniciando ponte na porta %d", p.inst.Nome, p.inst.Porta)
 		err := cmd.Start()

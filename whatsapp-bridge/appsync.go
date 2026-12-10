@@ -145,6 +145,9 @@ func telefoneDoContato(client *whatsmeow.Client, info types.MessageInfo) string 
 		if info.SenderAlt.Server == types.DefaultUserServer && !info.IsFromMe {
 			return info.SenderAlt.User
 		}
+		if info.RecipientAlt.Server == types.DefaultUserServer && info.IsFromMe {
+			return info.RecipientAlt.User
+		}
 		if pn, err := client.Store.LIDs.GetPNForLID(context.Background(), chat.ToNonAD()); err == nil && !pn.IsEmpty() {
 			return pn.User
 		}
@@ -158,7 +161,11 @@ func enfileirarParaApp(client *whatsmeow.Client, store *MessageStore, msg *event
 		return
 	}
 	info := msg.Info
-	if info.IsFromMe || info.IsGroup || info.Chat.Server == types.BroadcastServer || info.Chat.Server == types.NewsletterServer {
+	// Mensagens enviadas pelo próprio celular só vão quando o app aceitar direcao "saida" (APP_SAIDAS_CELULAR=1)
+	if info.IsFromMe && os.Getenv("APP_SAIDAS_CELULAR") != "1" {
+		return
+	}
+	if info.IsGroup || info.Chat.Server == types.BroadcastServer || info.Chat.Server == types.NewsletterServer {
 		return
 	}
 	if info.Chat.Server != types.DefaultUserServer && info.Chat.Server != types.HiddenUserServer {
@@ -180,6 +187,11 @@ func enfileirarParaApp(client *whatsmeow.Client, store *MessageStore, msg *event
 		"texto":          nulo(content),
 		"id_externo":     info.ID,
 		"recebido_em":    info.Timestamp.UTC().Format(time.RFC3339),
+	}
+	if info.IsFromMe {
+		// Enviada pelo celular: remetente continua sendo o cliente (o outro lado da conversa)
+		payload["direcao"] = "saida"
+		payload["nome_remetente"] = nil
 	}
 	if ad := infoAnuncio(msg.Message); ad != nil {
 		payload["ad_id"] = nulo(ad.GetSourceID())
